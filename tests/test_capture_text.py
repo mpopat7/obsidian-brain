@@ -42,6 +42,24 @@ class NeutralizeWikilinksTest(unittest.TestCase):
         self.assertEqual(neutralize_wikilinks("already `[[a]]` inert"),
                          "already `[[a]]` inert")
 
+    def test_mixed_fence_markers_do_not_leave_an_outside_link_live(self):
+        text = "~~~\n```\n~~~\n[[outside]]"
+        self.assertEqual("~~~\n```\n~~~\n`[[outside]]`", neutralize_wikilinks(text))
+
+    def test_shorter_fence_does_not_close_longer_fence(self):
+        text = "````text\n```\n[[inside]]\n````\n[[outside]]"
+        expected = "````text\n```\n[[inside]]\n````\n`[[outside]]`"
+        self.assertEqual(expected, neutralize_wikilinks(text))
+
+    def test_closing_fence_requires_only_trailing_whitespace(self):
+        text = "~~~\n~~~still inside\n[[inside]]\n~~~~  \n[[outside]]"
+        expected = "~~~\n~~~still inside\n[[inside]]\n~~~~  \n`[[outside]]`"
+        self.assertEqual(expected, neutralize_wikilinks(text))
+
+    def test_backtick_in_info_string_does_not_open_fence(self):
+        text = "```bad`info\n[[outside]]"
+        self.assertEqual("```bad`info\n`[[outside]]`", neutralize_wikilinks(text))
+
     def test_ignores_an_unclosed_bracket(self):
         # A truncated tool result ends mid-link; Obsidian renders it literally.
         text = '- **Tool result:** {"new_string": "see [[some-note'

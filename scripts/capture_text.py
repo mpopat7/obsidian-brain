@@ -17,7 +17,7 @@ titles — the first user message of a slash-command session is an envelope
 
 import re
 
-FENCE_RE = re.compile(r"^\s*(?:```|~~~)")
+FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 # What Obsidian actually links: [[target]] closed on one line, no bracket inside.
 # A bare "[[" with no closer (a truncated tool result) is literal text, not a link.
 WIKILINK_RE = re.compile(r"\[\[[^\[\]\n]+\]\]")
@@ -48,13 +48,20 @@ def neutralize_wikilinks(text):
     while the ghost node disappears. Fenced blocks and existing inline-code
     spans are already inert and are left untouched.
     """
-    out, fenced = [], False
+    out, fence = [], None
     for line in text.split("\n"):
-        if FENCE_RE.match(line):
-            fenced = not fenced
+        match = FENCE_RE.match(line)
+        if fence is not None:
+            if (match and match[1][0] == fence[0] and len(match[1]) >= fence[1]
+                    and not match[2].strip()):
+                fence = None
             out.append(line)
             continue
-        if fenced or "[[" not in line:
+        if match and not (match[1][0] == "`" and "`" in match[2]):
+            fence = (match[1][0], len(match[1]))
+            out.append(line)
+            continue
+        if "[[" not in line:
             out.append(line)
             continue
 
