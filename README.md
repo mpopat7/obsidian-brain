@@ -33,6 +33,22 @@ python3 scripts/capture_chats.py --dry-run
 python3 scripts/capture_chats.py --settle-hours 1 --min-turns 3
 ```
 
+Codex supports event-only and response-item-only windows. Where both formats occur
+for the same role, they must carry matching complete message streams, with compatible
+assistant phases when both are present. Matching mirrored streams retain the existing
+event preference. Conflicting mixed-format windows are reported as skipped without
+writing a note or advancing their capture cursor. The standalone and combined capture
+commands exit nonzero when such conflicts occur; other sessions and sources can still
+be captured. Inspect the original transcript before resolving a conflict. This guard
+does not repair earlier notes, reset watermarks, or reconcile partial streams by guessing.
+
+Codex internal child threads are excluded when metadata declares `parent_thread_id` or
+a `subagent` source. They appear as an informational count, create no capture note, and
+cannot advance a parent cursor. Normal user conversations remain eligible; a fork marker
+alone does not make a thread internal. Distinct `id`/`session_id` values without internal
+metadata still trigger the protective hold and nonzero error result. These rules do not
+re-key or repair saved notes.
+
 On macOS, install the hourly local sweep once per Mac that runs Claude Code:
 
 ```bash

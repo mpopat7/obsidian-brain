@@ -38,6 +38,10 @@ def _report(label, result, dry_run):
         print(f"{label}: {len(result['eligible'])} settled chat(s) eligible (dry run).")
     else:
         print(f"{label}: {len(result['captured'])} new chat(s) saved.")
+    if result.get("excluded_internal_threads"):
+        print(f"{label}: {result['excluded_internal_threads']} internal child thread(s) excluded.")
+    for error in result.get("errors", []):
+        print(f"{label}: SKIPPED {error['path'].name}: {error['reason']}")
 
 
 def main():
@@ -62,6 +66,8 @@ def main():
     )
     for label, result in results.items():
         _report(label, result, args.dry_run)
+    if any(result.get("errors") for result in results.values()):
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

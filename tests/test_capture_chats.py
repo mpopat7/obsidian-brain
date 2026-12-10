@@ -1,4 +1,8 @@
 import unittest
+import contextlib
+import io
+from pathlib import Path
+from unittest.mock import patch
 
 from scripts import capture_chats
 
@@ -38,6 +42,30 @@ class CombinedCaptureTests(unittest.TestCase):
         self.assertIn("Claude Code", labels)
         self.assertIn("Codex", labels)
         self.assertIn("Antigravity", labels)
+
+    def test_combined_cli_reports_partial_failure_and_exits_nonzero(self):
+        good = {"initialized": False, "would_initialize": False, "captured": [], "eligible": []}
+        bad = dict(good, errors=[{"path": Path("synthetic.jsonl"), "reason": "streams differ"}])
+        output = io.StringIO()
+        with patch.object(capture_chats, "run", return_value={"Codex": bad, "Other": good}), patch("sys.argv", ["capture_chats.py"]), contextlib.redirect_stdout(output):
+            with self.assertRaises(SystemExit) as exc:
+                capture_chats.main()
+        self.assertEqual(1, exc.exception.code)
+        self.assertIn("Codex: SKIPPED synthetic.jsonl: streams differ", output.getvalue())
+        self.assertIn("Other: 0 new chat(s) saved", output.getvalue())
+
+    def test_combined_cli_succeeds_without_errors(self):
+        result = {"initialized": False, "would_initialize": False, "captured": [], "eligible": []}
+        with patch.object(capture_chats, "run", return_value={"Codex": result}), patch("sys.argv", ["capture_chats.py"]), contextlib.redirect_stdout(io.StringIO()):
+            capture_chats.main()
+
+    def test_combined_cli_reports_internal_exclusions_without_failing(self):
+        result = {"initialized": False, "would_initialize": False, "captured": [],
+                  "eligible": [], "errors": [], "excluded_internal_threads": 2}
+        output = io.StringIO()
+        with patch.object(capture_chats, "run", return_value={"Codex": result}), patch("sys.argv", ["capture_chats.py"]), contextlib.redirect_stdout(output):
+            capture_chats.main()
+        self.assertIn("Codex: 2 internal child thread(s) excluded", output.getvalue())
 
 
 if __name__ == "__main__":

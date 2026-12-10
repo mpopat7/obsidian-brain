@@ -2,7 +2,7 @@
 """Capture settled Codex chats into the Obsidian inbox.
 
 Only user-visible user and assistant messages are rendered. Developer prompts,
-reasoning records, tool calls, and tool outputs remain out of the note. The
+reasoning records, tool calls, tool outputs, and internal child threads are excluded. The
 first run creates a vault-synced watermark and deliberately captures nothing.
 """
 
@@ -30,6 +30,14 @@ WATERMARK_PATH = VAULT / "99-archive" / "system" / "capture-state" / "codex.md"
 LEGACY_WATERMARK_NAME = "_codex-capture.md"
 DEFAULT_SETTLE_HOURS = 3.0
 DEFAULT_MIN_TURNS = 2
+
+
+class UnsupportedThreadIdentity(ValueError):
+    """A rollout's thread and session identities cannot share a capture cursor."""
+
+
+class ConflictingMessageFormats(ValueError):
+    """A window has conflicting event and response-item message streams."""
 
 
 def _slug(text, max_len=60):
@@ -179,7 +187,44 @@ def _record_after(record, after):
     return timestamp is not None and timestamp > after
 
 
+def _check_message_formats(records, after=None):
+    streams = {role: {source: [] for source in ("event_msg", "response_item")}
+               for role in ("user", "assistant")}
+    for record in records:
+        if not _record_after(record, after):
+            continue
+        source = record.get("type")
+        if source not in ("event_msg", "response_item"):
+            continue
+        payload = record.get("payload", {})
+        message = _visible_user_message(record)
+        if message:
+            role = "user"
+        elif source == "event_msg" and payload.get("type") == "agent_message":
+            role, message = "assistant", str(payload.get("message", "")).strip()
+        elif (source == "response_item" and payload.get("type") == "message"
+              and payload.get("role") == "assistant"):
+            role, message = "assistant", _response_text(payload)
+        else:
+            continue
+        if message:
+            streams[role][source].append((message, payload.get("phase")))
+    for role, sources in streams.items():
+        events, responses = sources["event_msg"], sources["response_item"]
+        if not events or not responses:
+            continue
+        # Keep the established complete-mirror convention; do not align partial streams.
+        if len(events) != len(responses) or any(
+            left[0] != right[0] or (left[1] and right[1] and left[1] != right[1])
+            for left, right in zip(events, responses)
+        ):
+            raise ConflictingMessageFormats(
+                f"{role} event/response message streams differ; capture cursor unchanged"
+            )
+
+
 def _user_turns(records, after=None):
+    _check_message_formats(records, after)
     relevant = [record for record in records if _record_after(record, after)]
     has_user_events = any(
         _visible_user_message(record, allow_response_items=False)
@@ -212,7 +257,20 @@ def _session_meta(records):
 
 def _session_id(records, path):
     meta = _session_meta(records)
+    if (meta.get("id") and meta.get("session_id")
+            and meta["id"] != meta["session_id"]):
+        raise UnsupportedThreadIdentity(
+            "thread id differs from shared session id; capture cursor unchanged"
+        )
     return str(meta.get("session_id") or meta.get("id") or path.stem.rsplit("-", 1)[-1])
+
+
+def _is_internal_thread(records):
+    meta = _session_meta(records)
+    source = meta.get("source")
+    return bool(meta.get("parent_thread_id")) or (
+        isinstance(source, dict) and "subagent" in source
+    )
 
 
 def _thread_titles():
@@ -271,6 +329,7 @@ def _session_project(records):
 
 
 def render_messages(records, after=None):
+    _check_message_formats(records, after)
     relevant = [record for record in records if _record_after(record, after)]
     has_agent_events = any(
         record.get("type") == "event_msg"
@@ -388,6 +447,8 @@ def sweep(now=None, settle_hours=DEFAULT_SETTLE_HOURS, min_turns=DEFAULT_MIN_TUR
     settle_before = now - timedelta(hours=settle_hours)
     eligible = []
     captured = []
+    errors = []
+    excluded_internal_threads = 0
 
     for path in sorted(_transcript_paths()):
         try:
@@ -398,13 +459,24 @@ def sweep(now=None, settle_hours=DEFAULT_SETTLE_HOURS, min_turns=DEFAULT_MIN_TUR
             continue
         if not records:
             continue
+        if _is_internal_thread(records):
+            excluded_internal_threads += 1
+            continue
         activity = _last_activity(records, path)
-        session_id = _session_id(records, path)
+        try:
+            session_id = _session_id(records, path)
+        except UnsupportedThreadIdentity as exc:
+            errors.append({"path": path, "reason": str(exc)})
+            continue
         state = states.get(session_id)
-        if state:
-            if activity <= state.until or _user_turns(records, after=state.until) < 1:
-                continue
-        elif activity <= watermark or _user_turns(records) < min_turns:
+        if activity <= (state.until if state else watermark):
+            continue
+        try:
+            turns = _user_turns(records, after=state.until if state else None)
+        except ConflictingMessageFormats as exc:
+            errors.append({"path": path, "reason": str(exc)})
+            continue
+        if turns < (1 if state else min_turns):
             continue
         eligible.append(path)
         if not dry_run:
@@ -418,6 +490,8 @@ def sweep(now=None, settle_hours=DEFAULT_SETTLE_HOURS, min_turns=DEFAULT_MIN_TUR
         "would_initialize": False,
         "captured": captured,
         "eligible": eligible,
+        "errors": errors,
+        "excluded_internal_threads": excluded_internal_threads,
     }
 
 
@@ -449,6 +523,12 @@ def main():
         print(f"Codex capture — {len(result['captured'])} new chat(s) saved.")
         for path in result["captured"]:
             print(f"  {path.name}")
+    if result.get("excluded_internal_threads"):
+        print(f"Codex: {result['excluded_internal_threads']} internal child thread(s) excluded.")
+    for error in result.get("errors", []):
+        print(f"SKIPPED {error['path'].name}: {error['reason']}")
+    if result.get("errors"):
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":
