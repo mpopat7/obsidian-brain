@@ -174,7 +174,10 @@ def relate(root, k, floor, apply):
         fm_text, body = _split(notes[i]["path"])
         new_body = strip_related(body)
         new_body += "\n\n" + render_related(notes, picks) + "\n"
-        notes[i]["path"].write_text(fm_text + new_body)
+        new_text = fm_text + new_body
+        if new_text == fm_text + body:
+            continue
+        notes[i]["path"].write_text(new_text)
         written += 1
     print(f"\nWrote ## Related into {written} notes.")
 
