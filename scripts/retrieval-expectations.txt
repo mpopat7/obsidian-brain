@@ -193,3 +193,4 @@ Interview integrity -> accenture-interview
 market-making simulator -> market-making-simulator
 Internships for 2028 -> goals
 resume dev cleanup -> dev-cleanup
+quant recruiting -> quant-recruiting
