@@ -70,9 +70,9 @@ All scripts live in developer/obsidian-brain/scripts/
 
 ## Commands
 ```bash
-python scripts/proxy.py                                # run Ollama logging proxy on NUC (:11435 → :11434)
-python scripts/log_ollama.py                           # Ollama client helper (ask/chat), logs each call
-python scripts/convert_chatgpt.py conversations.json   # convert ChatGPT export
+python3 scripts/proxy.py                                # run Ollama logging proxy on NUC (:11435 → :11434)
+python3 scripts/log_ollama.py                           # Ollama client helper (ask/chat), logs each call
+python3 scripts/convert_chatgpt.py conversations.json   # convert ChatGPT export
 python3 scripts/convert_claude_code.py                 # capture settled Claude Code sessions
 python3 scripts/convert_codex.py                       # capture settled Codex chats
 python3 scripts/convert_antigravity.py                 # capture settled Antigravity sessions
