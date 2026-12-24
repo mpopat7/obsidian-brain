@@ -49,6 +49,20 @@ class RelatedNoteWritesTests(unittest.TestCase):
         self.assertEqual([self.root / "one.md"], writes)
         self.assertIn("[[two|second]]", (self.root / "one.md").read_text())
 
+    def test_footer_below_related_survives_rewrite(self):
+        self.relate()
+        note = self.root / "one.md"
+        footer = "---\n**Subject:** [[hub]] · #subject/example"
+        note.write_text(note.read_text() + "\n" + footer + "\n")
+        self.relate()
+        text = note.read_text()
+        self.assertIn("\n\n" + footer, text)
+        self.assertEqual(1, text.count("## Related"))
+
+    def test_related_heading_in_prose_is_kept(self):
+        body = "Intro.\n\n## Related\nWritten by hand.\n\n## Next\nMore."
+        self.assertEqual(body, relate_notes.strip_related(body))
+
     def test_dry_run_does_not_write_notes(self):
         with patch.object(Path, "write_text", autospec=True) as write:
             self.relate(apply=False)

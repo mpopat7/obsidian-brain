@@ -114,9 +114,11 @@ def neighbors(notes, vectors, k, floor):
 
 
 def strip_related(body):
-    pat = re.compile(r"\n*" + re.escape(RELATED_HEADER) + r"\n.*?(?=\n## |\Z)",
-                     re.DOTALL)
-    return pat.sub("", body).rstrip()
+    """Drop generated sections only; a curated footer below one must survive."""
+    pat = re.compile(r"\n*^" + re.escape(RELATED_HEADER) + r"\n+"
+                     r"(?:- \[\[[^\n]*<!-- [\d.]+ -->[ \t]*(?:\n+|\Z))+",
+                     re.MULTILINE)
+    return pat.sub("\n\n", body).rstrip()
 
 
 def render_related(notes, picks):
