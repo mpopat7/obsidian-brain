@@ -27,6 +27,7 @@ import argparse
 import os
 import re
 import sys
+import unicodedata
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -46,6 +47,11 @@ STRICT_LINK_RE = re.compile(r"\[\[([^\[\]\n]+)\]\]")
 # The pipeline writes exactly one live link into a capture, by design. Its shape
 # is allowed, but its target must still pass the resolution check below.
 ALLOWED_CAPTURE_LINK = re.compile(r"^>\s*Continuation of \[\[")
+
+
+def _nfc(name):
+    """macOS can store "ñ" decomposed; Obsidian resolves both forms alike."""
+    return unicodedata.normalize("NFC", name)
 
 
 def strip_code(text):
@@ -92,7 +98,7 @@ def check_retrieval(top):
 def check_links():
     stems, folders = set(), set()
     for path in brain_mcp._walk():
-        stems.add(os.path.splitext(os.path.basename(path))[0])
+        stems.add(_nfc(os.path.splitext(os.path.basename(path))[0]))
         folders.add(os.path.relpath(path, VAULT).split(os.sep)[0])
 
     broken = []
@@ -107,7 +113,7 @@ def check_links():
             if link.split("|")[0].strip() in folders:   # [[02-knowledge|knowledge]] shorthand
                 continue
             target = link.split("|")[0].split("#")[0].strip()
-            if target and target not in stems:
+            if target and _nfc(target) not in stems:
                 broken.append((rel, target))
 
     print("links: {} dangling [[link]]s in curated notes".format(len(broken)))
@@ -119,7 +125,7 @@ def check_links():
 
 
 def check_ghosts():
-    stems = {os.path.splitext(os.path.basename(p))[0] for p in brain_mcp._walk()}
+    stems = {_nfc(os.path.splitext(os.path.basename(p))[0]) for p in brain_mcp._walk()}
     ghosts = []
     for path in brain_mcp._walk():
         rel = os.path.relpath(path, VAULT)
@@ -137,7 +143,7 @@ def check_ghosts():
                 # state is tracked here and it is used only for inline spans.
                 for m in STRICT_LINK_RE.finditer(strip_code(line)):
                     target = m.group(1).split("|")[0].split("#")[0].strip()
-                    if target and target not in stems:
+                    if target and _nfc(target) not in stems:
                         kind = ("continuation" if ALLOWED_CAPTURE_LINK.match(line)
                                 else "ghost")
                         ghosts.append((rel, lineno, target, kind))
